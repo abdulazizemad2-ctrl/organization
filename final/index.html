@@ -96,6 +96,7 @@ input[type=number]{width:110px;border:1.5px solid var(--line);border-radius:10px
 .tag{font-size:.78em;background:var(--soft);border-radius:8px;padding:1px 8px;color:var(--sub)}
 .badge{font-size:.76em;border-radius:8px;padding:1px 8px;font-weight:700;display:inline-flex;gap:4px;align-items:center}
 .b-past{background:var(--gold);color:#2a2000}
+.b-ap{background:rgba(14,76,90,.1);color:var(--brand,#0E4C5A);border:1px solid rgba(14,76,90,.35)}
 .b-rep{background:var(--goldbg);color:#7a5c00;border:1px solid var(--gold)}
 html[data-theme=dark] .b-rep{color:var(--gold)}
 .qtext{font-weight:700;font-size:1.06em;margin:4px 0 12px}
@@ -206,6 +207,13 @@ const HAS_T=Q.some(q=>q.t==="t"),HAS_E=Q.some(q=>q.t==="e");
 
 /* ---------- prefs, theme, font ---------- */
 let prefs=Object.assign({theme:null,fs:1,src:"both",secs:null,n:C.defaultN||30,order:"book",shape:0,timer:true,types:"all"},store.get("prefs",{}));
+const HAS_AP=Q.some(q=>q.ap);
+const SRC_KINDS=[["past",C.pastLabel||"أسئلة التجميعات"],["new","الأسئلة الجديدة"]].concat(HAS_AP?[["ap","الأسئلة التطبيقية"]]:[]);
+if(!Array.isArray(prefs.srcs)){const o=prefs.src||"both";prefs.srcs=o==="both"?SRC_KINDS.map(x=>x[0]):[o];}
+prefs.srcs=prefs.srcs.filter(k=>SRC_KINDS.some(x=>x[0]===k));if(!prefs.srcs.length)prefs.srcs=SRC_KINDS.map(x=>x[0]);
+if(!Array.isArray(prefs.tys))prefs.tys=(!prefs.types||prefs.types==="all")?["m","t","e"]:[prefs.types];
+function srcOk(q){const S=prefs.srcs;return (S.includes("past")&&q.p)||(S.includes("ap")&&q.ap)||(S.includes("new")&&!q.p&&!(HAS_AP&&q.ap));}
+function tgl(key,k,all){let a=prefs[key].slice();if(a.includes(k)){if(a.filter(x=>all.includes(x)).length<=1)return;a=a.filter(x=>x!==k);}else a.push(k);prefs[key]=a;savePrefs();render();}
 if(!prefs.secs)prefs.secs=SEC.map((_,i)=>i);
 function savePrefs(){store.set("prefs",prefs)}
 function theme(){const t=prefs.theme||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t;document.documentElement.dataset.fs=prefs.fs}
@@ -260,7 +268,7 @@ function buildMock(shape){
  const hist=store.get("mocks",[]),recent=new Set(hist.flat());
  const taken=new Set();
  const parts=shape.parts.map(p=>{
-  const pool=Q.filter(q=>q.t===p.type&&(!p.filter||p.filter(q)));
+  const pool=Q.filter(q=>q.t===p.type&&(!p.filter||p.filter(q))&&(!p.ap||q.ap));
   let pick=[];
   if(p.type==="e"){
    for(const q of shuffle(pool).sort((a,b)=>recent.has(a.id)-recent.has(b.id))){if(pick.length>=p.n)break;if(!pick.some(x=>x.s===q.s))pick.push(q)}
@@ -277,7 +285,7 @@ function buildMock(shape){
 }
 function filtered(){
  const ss=new Set(prefs.secs);
- return Q.filter(q=>ss.has(q.s)&&(prefs.src==="both"||(prefs.src==="past"?q.p:!q.p))&&(prefs.types==="all"||q.t===prefs.types));
+ return Q.filter(q=>ss.has(q.s)&&srcOk(q)&&prefs.tys.includes(q.t));
 }
 function begin(kind){
  let parts,title,live=false,mins=0;
@@ -331,7 +339,7 @@ function homeHTML(){
 }
 function modeHint(){const k={mock:"mock",exam:"exam",prac:"prac",wrong:"wrong",night:"night"}[S.kind]||"exam",m=MODES[k];return `<div class="modehint" style="--mc:${m.c}">${ic(m.i)} <b>${m.t}</b> · ${S.live?"تظهر الإجابة فور اختيارك":"تظهر الإجابات بعد التسليم"}<br>زر ${ic("home")} يعيدك إلى الطرق، ومحاولتك محفوظة.</div>`}
 function openMode(k){MODE=k;store.set("mode",k);setView("setup");scrollTo(0,0)}
-function srcSeg(){return `<div class="seg">${[["past",C.pastLabel||"أسئلة التجميعات"],["new","الأسئلة الجديدة"],["both","الاثنتان معاً"]].map(([k,t])=>`<button class="${prefs.src===k?"on":""}" onclick="prefs.src='${k}';savePrefs();render()">${t}</button>`).join("")}</div>`}
+function srcSeg(){const all=SRC_KINDS.map(x=>x[0]),allOn=all.every(k=>prefs.srcs.includes(k));return `<div class="muted" style="margin-bottom:6px;font-size:.9em">اختر نوعاً واحداً أو أكثر، ويمكنك الجمع بينها كما تريد.</div><div class="seg">${SRC_KINDS.map(([k,t])=>`<button class="${prefs.srcs.includes(k)?"on":""}" aria-pressed="${prefs.srcs.includes(k)}" onclick="tgl('srcs','${k}',${JSON.stringify(all).replace(/"/g,"'")})">${prefs.srcs.includes(k)?"✓ ":""}${t}</button>`).join("")}<button class="${allOn?"on":""}" onclick="prefs.srcs=${JSON.stringify(all).replace(/"/g,"'")};savePrefs();render()">الكل</button></div>`}
 function secsBox(){return `<div style="margin-bottom:6px"><button class="lnk" onclick="allSecs(1)">تحديد الكل</button><button class="lnk" onclick="allSecs(0)">إلغاء الكل</button></div><div class="secs">${GROUPS.map(g=>{const ss=SEC.map((s,i)=>[s,i]).filter(([s])=>s.g===g);
    if(ss.length===1&&ss[0][0].n===g){const i=ss[0][1];return `<label class="chk grp"><input type="checkbox" ${prefs.secs.includes(i)?"checked":""} onchange="togSec(${i},this.checked)"> ${esc(g)} <span class="muted">(${AR(Q.filter(q=>q.s===i).length)})</span></label>`}
    return `<div class="grp"><div class="gh"><span>${esc(g)}</span><button class="lnk" onclick="togGroup('${esc(g)}')">الكل</button></div>${ss.map(([s,i])=>`<label class="chk"><input type="checkbox" ${prefs.secs.includes(i)?"checked":""} onchange="togSec(${i},this.checked)"> ${esc(s.n)} <span class="muted">(${AR(Q.filter(q=>q.s===i).length)})</span></label>`).join("")}</div>`}).join("")}</div>`}
@@ -360,7 +368,7 @@ function setupHTML(){
   h+=step("اختر الأبواب والمباحث",secsBox());
   let b=`<span class="lbl">عدد الأسئلة</span><div class="seg">${[20,40,0].map(x=>`<button class="${prefs.n===x?"on":""}" onclick="prefs.n=${x};savePrefs();render()">${x?AR(x):"الكل ("+AR(pool)+")"}</button>`).join("")}</div>`;
   b+=`<span class="lbl" style="margin-top:10px">الترتيب</span><div class="seg"><button class="${prefs.order==="book"?"on":""}" onclick="prefs.order='book';savePrefs();render()">بترتيب الملخص</button><button class="${prefs.order==="rand"?"on":""}" onclick="prefs.order='rand';savePrefs();render()">عشوائي</button></div>`;
-  if(HAS_T||HAS_E)b+=`<span class="lbl" style="margin-top:10px">نوع الأسئلة</span><div class="seg">${[["all","الكل"],["m","اختيار من متعدد"]].concat(HAS_T?[["t","صح وخطأ"]]:[]).concat(HAS_E?[["e","مقالي"]]:[]).map(([x,t])=>`<button class="${prefs.types===x?"on":""}" onclick="prefs.types='${x}';savePrefs();render()">${t}</button>`).join("")}</div>`;
+  if(HAS_T||HAS_E){const TK=[["m","اختيار من متعدد"]].concat(HAS_T?[["t","صح وخطأ"]]:[]).concat(HAS_E?[["e","مقالي"]]:[]),ta=JSON.stringify(TK.map(x=>x[0])).replace(/"/g,"'"),tOn=TK.every(x=>prefs.tys.includes(x[0]));b+=`<span class="lbl" style="margin-top:10px">نوع الأسئلة (واحد أو أكثر)</span><div class="seg">${TK.map(([x,t])=>`<button class="${prefs.tys.includes(x)?"on":""}" aria-pressed="${prefs.tys.includes(x)}" onclick="tgl('tys','${x}',${ta})">${prefs.tys.includes(x)?"✓ ":""}${t}</button>`).join("")}<button class="${tOn?"on":""}" onclick="prefs.tys=${ta};savePrefs();render()">الكل</button></div>`;}
   h+=step("العدد والترتيب",b);
   const nn=prefs.n>0?Math.min(prefs.n,pool):pool;
   sum=`${AR(nn)} سؤالاً من ${AR(pool)} متاحة · ${k==="prac"?"تصحيح فوري بعد كل سؤال":"التصحيح بعد التسليم"}`;
@@ -395,7 +403,7 @@ function qCard(id,n){
  }
  h+=`</div>`;return h;
 }
-function badges(q){return (q.p?`<span class="badge b-past">${ic("star")} سؤال سابق</span>`:"")+((q.r||1)>1?`<span class="badge b-rep">تكرر ${AR(q.r)} مرات</span>`:"")}
+function badges(q){return (q.ap?`<span class="badge b-ap">تطبيقي</span>`:"")+(q.p?`<span class="badge b-past">${ic("star")} سؤال سابق</span>`:"")+((q.r||1)>1?`<span class="badge b-rep">تكرر ${AR(q.r)} مرات</span>`:"")}
 function srcLine(q){const sec=SEC[q.s];const doc=q.d?C.docs.alt:C.docs.main;return `<div class="src">${ic("book")} ${esc(sec.n)}${q.pg?` · ${esc(doc)} ص ${AR(q.pg)}`:""}</div>`}
 function expBox(q,right){const ans=S.ans[q.id];const un=ans==null;
  return `<div class="exp ${right?"ok":"bad"}"><div class="h">${right?ic("check")+" إجابة صحيحة":un?ic("x")+" لم تُجب":ic("x")+" إجابة خاطئة"}</div>${!right?`<div>الصحيح: <b>${esc(q.o[q.a])}</b></div>`:""}${q.e?`<div>${esc(q.e)}</div>`:""}${srcLine(q)}</div>`}
